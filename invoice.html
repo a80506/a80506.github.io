@@ -1,0 +1,1800 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>發票明細管家（純靜態 CSV 版）</title>
+  <style>
+    :root {
+      --bg: #f6f7f9;
+      --surface: #ffffff;
+      --surface-subtle: #f8fafc;
+      --surface-hover: #f1f5f9;
+      --border: #e5e7eb;
+      --border-strong: #cbd5e1;
+      --ink: #0f172a;
+      --ink-secondary: #475569;
+      --ink-muted: #64748b;
+      --primary: #0d9488;
+      --primary-hover: #0f766e;
+      --primary-soft: #f0fdfa;
+      --primary-border: #99f6e4;
+      --sheet: #188038;
+      --sheet-hover: #137333;
+      --danger: #dc2626;
+      --danger-soft: #fef2f2;
+      --radius-md: 10px;
+      --radius-lg: 14px;
+      --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
+      --shadow-md: 0 6px 20px rgba(15, 23, 42, 0.08);
+      --shadow-lg: 0 18px 48px rgba(15, 23, 42, 0.16);
+      --font-sans: "Noto Sans TC", "Microsoft JhengHei", system-ui, -apple-system, sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Consolas, "Courier New", monospace;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100%;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: var(--font-sans);
+      font-size: 14px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+    button, input, select { font-family: inherit; font-size: inherit; color: inherit; }
+    .hidden { display: none !important; }
+
+    /* Full-window drag overlay */
+    .window-drop-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 2000;
+      background: rgba(13, 148, 136, 0.14);
+      backdrop-filter: blur(2px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      pointer-events: none;
+    }
+    .window-drop-box {
+      background: #ffffff;
+      border: 2.5px dashed var(--primary);
+      border-radius: 18px;
+      padding: 40px 56px;
+      text-align: center;
+      box-shadow: var(--shadow-lg);
+      color: var(--primary-hover);
+    }
+    .window-drop-box h3 { margin: 12px 0 4px; font-size: 20px; }
+    .window-drop-box p { margin: 0; color: var(--ink-muted); font-size: 13.5px; }
+
+    /* Main Workspace (Single Column) */
+    .main-area {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 24px 24px 48px;
+      width: 100%;
+    }
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 18px;
+      flex-wrap: wrap;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .brand-icon {
+      width: 40px;
+      height: 40px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, #0d9488, #0f766e);
+      color: #fff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 3px 10px rgba(13, 148, 136, 0.25);
+      flex-shrink: 0;
+    }
+    .page-title { margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -0.02em; }
+    .page-subtitle { margin: 2px 0 0; font-size: 12.5px; color: var(--ink-muted); }
+    .topbar-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+    /* Buttons */
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+      padding: 8px 14px; border-radius: 8px; border: 1px solid transparent;
+      font-weight: 600; font-size: 13.5px; cursor: pointer;
+      transition: all 0.14s ease; text-decoration: none; white-space: nowrap;
+    }
+    .btn-sm { padding: 6px 11px; font-size: 12.5px; }
+    .btn-primary { background: var(--primary); color: #fff; box-shadow: 0 1px 2px rgba(13, 148, 136, 0.25); }
+    .btn-primary:hover { background: var(--primary-hover); }
+    .btn-sheet { background: var(--sheet); color: #fff; border-color: var(--sheet); box-shadow: 0 1px 2px rgba(24, 128, 56, 0.22); }
+    .btn-sheet:hover { background: var(--sheet-hover); border-color: var(--sheet-hover); }
+    .btn-secondary { background: var(--surface); color: var(--ink); border-color: var(--border-strong); }
+    .btn-secondary:hover { background: var(--surface-hover); }
+    .btn-ghost { background: transparent; color: var(--ink-secondary); border-color: var(--border); }
+    .btn-ghost:hover { background: var(--surface); color: var(--ink); border-color: var(--border-strong); }
+    .btn-danger-ghost { background: transparent; color: var(--danger); border-color: #fecaca; }
+    .btn-danger-ghost:hover { background: var(--danger-soft); }
+    .btn-icon {
+      width: 32px; height: 32px; border-radius: 8px; border: 1px solid transparent;
+      background: transparent; color: var(--ink-secondary); cursor: pointer;
+      display: inline-flex; align-items: center; justify-content: center;
+    }
+    .btn-icon:hover { background: var(--surface-hover); color: var(--ink); }
+    .btn-link-accent {
+      border: none; background: transparent; color: var(--primary); font-weight: 600;
+      font-size: 12.5px; cursor: pointer; padding: 2px 4px; text-decoration: none;
+    }
+    .btn-link-accent:hover { color: var(--primary-hover); text-decoration: underline; }
+
+    /* Instant Dropzone (Hero when empty, Compact bar when data exists) */
+    .csv-dropzone {
+      background: var(--surface);
+      border: 2px dashed var(--border-strong);
+      border-radius: var(--radius-lg);
+      padding: 46px 24px;
+      text-align: center;
+      cursor: pointer;
+      transition: all 0.16s ease;
+      margin-bottom: 16px;
+      box-shadow: var(--shadow-sm);
+    }
+    .csv-dropzone:hover, .csv-dropzone.dragover {
+      border-color: var(--primary);
+      background: var(--primary-soft);
+    }
+    .drop-icon-circle {
+      width: 60px; height: 60px; border-radius: 16px;
+      background: var(--primary-soft); color: var(--primary);
+      border: 1px solid var(--primary-border);
+      display: flex; align-items: center; justify-content: center;
+      margin: 0 auto 14px;
+    }
+    .csv-dropzone h3 { margin: 0 0 6px; font-size: 18px; color: var(--ink); }
+    .csv-dropzone p { margin: 0 0 18px; font-size: 13.5px; color: var(--ink-muted); }
+    .drop-actions-row {
+      display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap;
+    }
+    .drop-helper-links {
+      margin-top: 18px; padding-top: 12px; border-top: 1px dashed var(--border);
+      display: flex; align-items: center; justify-content: center; gap: 16px; flex-wrap: wrap;
+      font-size: 12.5px; color: var(--ink-muted);
+    }
+
+    .csv-dropzone.compact {
+      padding: 11px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      text-align: left;
+      flex-wrap: wrap;
+      border-radius: var(--radius-md);
+      border-width: 1.5px;
+    }
+    .compact-drop-left {
+      display: flex; align-items: center; gap: 10px; color: var(--ink-secondary); font-size: 13px;
+    }
+    .compact-drop-left strong { color: var(--ink); }
+    .compact-drop-icon {
+      width: 32px; height: 32px; border-radius: 8px;
+      background: var(--primary-soft); color: var(--primary);
+      display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+    }
+    .compact-drop-right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+
+    /* Summary Strip (3 cards) */
+    .summary-strip {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+    .stat-card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius-md); padding: 13px 16px;
+      display: flex; flex-direction: column; gap: 3px; box-shadow: var(--shadow-sm);
+    }
+    .stat-card-accent {
+      border-color: var(--primary-border);
+      background: linear-gradient(180deg, #ffffff 0%, #f5fdfb 100%);
+    }
+    .stat-label { font-size: 12px; color: var(--ink-muted); font-weight: 500; }
+    .stat-value { font-size: 21px; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .stat-card-accent .stat-value { color: var(--primary-hover); }
+    .stat-value small { font-size: 13px; font-weight: 500; color: var(--ink-muted); }
+
+    /* Filter Card */
+    .filter-card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius-md); padding: 13px 16px;
+      margin-bottom: 14px; box-shadow: var(--shadow-sm);
+    }
+    .filter-row-main { display: flex; gap: 10px; align-items: center; }
+    .search-box { flex: 1; position: relative; display: flex; align-items: center; }
+    .search-icon { position: absolute; left: 12px; color: var(--ink-muted); pointer-events: none; }
+    .search-box input {
+      width: 100%; padding: 8px 34px 8px 36px; border: 1px solid var(--border-strong);
+      border-radius: 8px; background: var(--surface-subtle); outline: none;
+    }
+    .search-box input:focus {
+      background: #fff; border-color: var(--primary);
+      box-shadow: 0 0 0 3px rgba(13, 148, 136, 0.12);
+    }
+    .search-clear {
+      position: absolute; right: 8px; border: none; background: transparent;
+      color: var(--ink-muted); cursor: pointer; padding: 3px 6px; border-radius: 4px;
+    }
+    .select-control {
+      padding: 8px 11px; border: 1px solid var(--border-strong);
+      border-radius: 8px; background: var(--surface); outline: none; cursor: pointer;
+    }
+    .select-sm { padding: 5px 9px; font-size: 12.5px; }
+    .filter-row-sub {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 14px;
+      margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--border);
+    }
+    .filter-group { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .filter-label { font-size: 12.5px; font-weight: 600; color: var(--ink-secondary); }
+    .input-sm {
+      padding: 5px 8px; border: 1px solid var(--border-strong);
+      border-radius: 6px; font-size: 12.5px; background: var(--surface); outline: none;
+    }
+    .input-num { width: 88px; font-variant-numeric: tabular-nums; }
+    .range-sep { color: var(--ink-muted); font-size: 12px; }
+    .quick-date-pills { display: inline-flex; gap: 4px; margin-left: 4px; }
+    .pill-btn {
+      border: 1px solid var(--border); background: var(--surface-subtle);
+      color: var(--ink-secondary); font-size: 12px; padding: 4px 8px; border-radius: 6px; cursor: pointer;
+    }
+    .pill-btn:hover { border-color: var(--primary); color: var(--primary-hover); }
+    .pill-btn.active { background: var(--primary-soft); border-color: var(--primary); color: var(--primary-hover); font-weight: 600; }
+    .active-filters { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+    .active-filter-chip {
+      display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px;
+      border-radius: 999px; background: var(--primary-soft); border: 1px solid var(--primary-border);
+      color: var(--primary-hover); font-size: 12px; font-weight: 500;
+    }
+    .active-filter-chip button { border: none; background: transparent; color: inherit; cursor: pointer; font-weight: 700; }
+
+    /* Batch Bar */
+    .batch-bar {
+      background: #0f172a; color: #fff; border-radius: var(--radius-md);
+      padding: 10px 14px; margin-bottom: 12px;
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 12px; flex-wrap: wrap; box-shadow: var(--shadow-md);
+    }
+    .batch-bar .btn-ghost { color: #cbd5e1; border-color: #334155; }
+    .batch-bar .btn-danger-ghost { color: #fca5a5; border-color: #7f1d1d; }
+    .batch-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .checkbox-wrap { display: inline-flex; align-items: center; gap: 7px; cursor: pointer; user-select: none; }
+    .checkbox-wrap input[type="checkbox"] { width: 15px; height: 15px; accent-color: var(--primary); cursor: pointer; }
+
+    /* Invoice List (Clean 4-column layout) */
+    .list-column-header {
+      display: grid;
+      grid-template-columns: 44px 175px minmax(220px, 1fr) 130px;
+      align-items: center; gap: 12px; padding: 8px 16px;
+      font-size: 12px; font-weight: 600; color: var(--ink-muted);
+    }
+    .list-column-header .col-amount { text-align: right; }
+    .invoice-list { display: flex; flex-direction: column; gap: 8px; }
+    .invoice-card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius-md); box-shadow: var(--shadow-sm); overflow: hidden;
+    }
+    .invoice-card:hover { border-color: var(--border-strong); }
+    .invoice-card.expanded { border-color: var(--primary); box-shadow: 0 4px 16px rgba(13, 148, 136, 0.08); }
+    .invoice-card.selected { background: #f5fdfb; border-color: var(--primary); }
+    .invoice-row {
+      display: grid;
+      grid-template-columns: 44px 175px minmax(220px, 1fr) 130px;
+      align-items: center; gap: 12px; padding: 13px 16px; cursor: pointer;
+    }
+    .row-check-area { display: flex; align-items: center; gap: 4px; }
+    .expand-chevron {
+      width: 22px; height: 22px; border: none; background: transparent; color: var(--ink-muted);
+      display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+      border-radius: 5px; transition: transform 0.18s ease;
+    }
+    .invoice-card.expanded .expand-chevron { transform: rotate(90deg); color: var(--primary); }
+    .inv-date-col { display: flex; flex-direction: column; gap: 3px; }
+    .inv-date { font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+    .inv-num-badge {
+      font-family: var(--font-mono); font-size: 12px; color: var(--ink-secondary);
+      background: var(--surface-subtle); border: 1px solid var(--border);
+      border-radius: 5px; padding: 1px 6px; width: fit-content;
+    }
+    .inv-seller-col { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+    .inv-seller-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .inv-item-preview {
+      font-size: 12.5px; color: var(--ink-muted); overflow: hidden;
+      text-overflow: ellipsis; white-space: nowrap; display: flex; align-items: center; gap: 6px;
+    }
+    .item-count-pill {
+      font-size: 11px; font-weight: 600; color: var(--primary-hover);
+      background: var(--primary-soft); border-radius: 999px; padding: 0 6px; flex-shrink: 0;
+    }
+    .note-mini-badge { font-size: 11px; color: #b45309; background: #fef3c7; border-radius: 4px; padding: 0 5px; flex-shrink: 0; }
+    .inv-amount-col { text-align: right; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+    .inv-amount { font-size: 15.5px; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .inv-status-text { font-size: 11px; color: var(--ink-muted); }
+    .inv-status-void { color: var(--danger); font-weight: 600; }
+
+    /* Expanded Detail Panel */
+    .invoice-detail-panel {
+      border-top: 1px solid var(--border); background: #fafbfc; padding: 16px 20px 18px 60px;
+    }
+    .detail-meta-grid { display: flex; flex-wrap: wrap; gap: 10px 22px; margin-bottom: 14px; font-size: 12.5px; color: var(--ink-secondary); }
+    .detail-meta-item strong { color: var(--ink); font-weight: 600; }
+    .items-table-wrap { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; margin-bottom: 14px; }
+    .items-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    .items-table th {
+      text-align: left; padding: 8px 12px; background: var(--surface-subtle);
+      color: var(--ink-muted); font-weight: 600; font-size: 12px; border-bottom: 1px solid var(--border);
+    }
+    .items-table td { padding: 8px 12px; border-bottom: 1px solid #f1f5f9; }
+    .items-table tr:last-child td { border-bottom: none; }
+    .items-table .num-col { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .items-table tfoot td { background: var(--surface-subtle); border-top: 1px solid var(--border); font-weight: 700; }
+    .detail-footer-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    .note-input-wrap { flex: 1; min-width: 240px; display: flex; align-items: center; gap: 8px; }
+    .note-input-wrap label { font-size: 12.5px; font-weight: 600; color: var(--ink-secondary); white-space: nowrap; }
+    .note-input { flex: 1; padding: 6px 10px; border: 1px solid var(--border-strong); border-radius: 7px; background: #fff; font-size: 13px; outline: none; }
+    .note-input:focus { border-color: var(--primary); }
+    mark { background: #fef08a; color: #0f172a; padding: 0 2px; border-radius: 3px; }
+
+    .no-match-box {
+      background: var(--surface); border: 1px dashed var(--border-strong);
+      border-radius: var(--radius-md); padding: 36px 20px; text-align: center; color: var(--ink-muted);
+    }
+
+    /* Google Sheet Modal */
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(15, 23, 42, 0.45);
+      backdrop-filter: blur(2px); display: flex; align-items: center; justify-content: center;
+      padding: 20px; z-index: 1000;
+    }
+    .modal {
+      background: var(--surface); border-radius: var(--radius-lg); box-shadow: var(--shadow-lg);
+      width: 100%; max-height: 90vh; display: flex; flex-direction: column; overflow: hidden;
+    }
+    .modal-xl { max-width: 840px; }
+    .modal-header {
+      display: flex; align-items: flex-start; justify-content: space-between;
+      gap: 12px; padding: 18px 22px 14px; border-bottom: 1px solid var(--border);
+    }
+    .modal-title { margin: 0; font-size: 17px; font-weight: 700; }
+    .modal-desc { margin: 3px 0 0; font-size: 12.5px; color: var(--ink-muted); }
+    .modal-body { padding: 18px 22px 22px; overflow-y: auto; }
+    .sheet-modal-body { display: flex; flex-direction: column; gap: 14px; overflow: hidden; }
+    .sheet-controls {
+      background: var(--surface-subtle); border: 1px solid var(--border);
+      border-radius: 10px; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px;
+    }
+    .sheet-control-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
+    .sheet-control-item { display: flex; flex-direction: column; gap: 4px; min-width: 145px; flex: 1; }
+    .sheet-control-item label { font-size: 11.5px; font-weight: 600; color: var(--ink-muted); }
+    .sheet-control-checks { align-items: center; padding-top: 8px; border-top: 1px dashed var(--border); font-size: 12.5px; }
+    .sheet-tip { font-size: 12px; color: var(--ink-muted); margin-left: auto; }
+    .sheet-preview-wrap { border: 1px solid #d1d5db; border-radius: 8px; overflow: auto; max-height: 46vh; background: #fff; }
+    .sheet-grid { width: 100%; border-collapse: collapse; font-size: 13.5px; table-layout: fixed; }
+    .sheet-grid thead th {
+      position: sticky; top: 0; z-index: 2; background: #f3f4f6; color: #4b5563;
+      font-size: 12px; font-weight: 600; padding: 7px 10px;
+      border-bottom: 1px solid #d1d5db; border-right: 1px solid #e5e7eb; text-align: center;
+    }
+    .sheet-grid thead th:last-child { border-right: none; }
+    .sheet-rownum-col { width: 46px; }
+    .sheet-col-a { width: 130px; }
+    .sheet-col-b { width: auto; }
+    .sheet-col-c { width: 110px; }
+    .sheet-col-ops { width: 118px; }
+    .sheet-grid tbody td { border-bottom: 1px solid #e5e7eb; border-right: 1px solid #e5e7eb; padding: 0; height: 31px; vertical-align: middle; }
+    .sheet-grid tbody td:last-child { border-right: none; }
+    .sheet-cell-rownum { background: #f8fafc; color: #6b7280; text-align: center; font-size: 12px; font-variant-numeric: tabular-nums; user-select: none; }
+    .sheet-cell-date { text-align: center; font-weight: 500; font-variant-numeric: tabular-nums; padding: 0 8px !important; }
+    .sheet-row-date td:not(.sheet-cell-rownum) { background: #fcfdfd; }
+    .sheet-cell-input { width: 100%; height: 30px; border: none; background: transparent; padding: 0 10px; outline: none; font-size: 13.5px; }
+    .sheet-cell-input:focus { background: #eff6ff; box-shadow: inset 0 0 0 1.5px #2563eb; }
+    .sheet-cell-input-center { text-align: center; }
+    .sheet-cell-input-num { text-align: right; font-variant-numeric: tabular-nums; }
+    .sheet-cell-ops { text-align: center; padding: 0 6px !important; white-space: nowrap; }
+    .sheet-op-btn {
+      border: 1px solid var(--border); background: var(--surface); color: var(--ink-secondary);
+      font-size: 11px; padding: 2px 6px; border-radius: 5px; cursor: pointer; margin-right: 4px;
+    }
+    .sheet-op-btn:hover { border-color: var(--primary); color: var(--primary-hover); background: var(--primary-soft); }
+    .sheet-op-del { border: none; background: transparent; color: var(--ink-muted); cursor: pointer; padding: 2px 5px; border-radius: 4px; font-size: 12px; }
+    .sheet-op-del:hover { background: var(--danger-soft); color: var(--danger); }
+    .sheet-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    .sheet-stats { font-size: 13px; font-weight: 600; color: var(--ink-secondary); font-variant-numeric: tabular-nums; }
+    .sheet-footer-actions { display: flex; align-items: center; gap: 8px; }
+
+    /* Toast */
+    .toast-stack { position: fixed; right: 20px; bottom: 20px; display: flex; flex-direction: column; gap: 8px; z-index: 1500; }
+    .toast {
+      background: #0f172a; color: #fff; padding: 10px 15px; border-radius: 9px;
+      font-size: 13px; font-weight: 500; box-shadow: var(--shadow-md); max-width: 380px;
+    }
+    .toast.success { background: #0f766e; }
+    .toast.error { background: #b91c1c; }
+
+    @media (max-width: 760px) {
+      .main-area { padding: 16px 14px 36px; }
+      .summary-strip { grid-template-columns: 1fr; }
+      .list-column-header { display: none; }
+      .invoice-row {
+        grid-template-columns: 40px 1fr auto;
+        grid-template-areas: "chk date amt" "chk seller seller";
+        gap: 6px 10px;
+      }
+      .row-check-area { grid-area: chk; align-self: start; padding-top: 2px; }
+      .inv-date-col { grid-area: date; flex-direction: row; align-items: center; gap: 8px; }
+      .inv-amount-col { grid-area: amt; }
+      .inv-seller-col { grid-area: seller; }
+      .invoice-detail-panel { padding-left: 16px; }
+    }
+  </style>
+</head>
+<body>
+  <!-- Full-window drag overlay -->
+  <div class="window-drop-overlay hidden" id="windowDropOverlay">
+    <div class="window-drop-box">
+      <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+        <polyline points="17 8 12 3 7 8"/>
+        <line x1="12" y1="3" x2="12" y2="15"/>
+      </svg>
+      <h3>放開滑鼠即可匯入 CSV 發票</h3>
+      <p>自動辨識財政部 M| / D| 階層檔（Big5 / UTF-8）與一般平坦化 CSV</p>
+    </div>
+  </div>
+
+  <!-- Hidden file input -->
+  <input type="file" id="fileInput" accept=".csv,.txt" multiple class="hidden" />
+
+  <main class="main-area">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 3h16v18l-3-2-3 2-2-2-2 2-3-2-3 2V3z"/>
+            <line x1="8" y1="8" x2="16" y2="8"/>
+            <line x1="8" y1="12" x2="16" y2="12"/>
+            <line x1="8" y1="16" x2="12" y2="16"/>
+          </svg>
+        </div>
+        <div>
+          <h1 class="page-title">發票明細管家</h1>
+          <p class="page-subtitle">直接拖入財政部匯出 CSV · 檢視明細並一鍵複製到 Google Sheet</p>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <button class="btn btn-sheet" id="btnOpenSheetModal">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="3" x2="9" y2="21"/><line x1="15" y1="3" x2="15" y2="21"/></svg>
+          <span>複製到 Google Sheet</span>
+        </button>
+        <button class="btn btn-ghost" id="btnExpandAll"><span>全部展開</span></button>
+        <button class="btn btn-ghost" id="btnExportCsv">匯出 CSV</button>
+        <button class="btn btn-danger-ghost hidden" id="btnClearAll">清空資料</button>
+      </div>
+    </header>
+
+    <!-- Always-ready CSV Drag & Drop Zone -->
+    <section class="csv-dropzone" id="csvDropzone" role="button" tabindex="0">
+      <div id="dropHeroContent">
+        <div class="drop-icon-circle">
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+            <polyline points="17 8 12 3 7 8"/>
+            <line x1="12" y1="3" x2="12" y2="15"/>
+          </svg>
+        </div>
+        <h3>將財政部發票 CSV 檔案拖曳到這裡</h3>
+        <p>支援一次拖入多個檔案 · 自動辨識 Big5 / UTF-8 編碼、財政部 M| / D| 階層檔與一般 CSV（純本機離線解析）</p>
+        <div class="drop-actions-row">
+          <button type="button" class="btn btn-primary" id="btnPickCsvHero">選擇 CSV 檔案</button>
+          <button type="button" class="btn btn-secondary" id="btnLoadDemoHero">載入示範資料試用</button>
+        </div>
+        <div class="drop-helper-links" data-stop-drop-click="1">
+          <a class="btn-link-accent" href="https://www.einvoice.nat.gov.tw/" target="_blank" rel="noopener noreferrer">前往財政部電子發票平台匯出 CSV ↗</a>
+          <span>·</span>
+          <button type="button" class="btn-link-accent" id="btnDownloadSampleCsv">下載財政部 M| / D| 範例檔</button>
+        </div>
+      </div>
+
+      <div id="dropCompactContent" class="hidden" style="width:100%;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+        <div class="compact-drop-left">
+          <div class="compact-drop-icon">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+              <polyline points="17 8 12 3 7 8"/>
+              <line x1="12" y1="3" x2="12" y2="15"/>
+            </svg>
+          </div>
+          <span><strong>拖曳 CSV 到這裡（或視窗任一處）</strong>即可繼續匯入，自動依發票號碼去重合併</span>
+        </div>
+        <div class="compact-drop-right" data-stop-drop-click="1">
+          <a class="btn-link-accent" href="https://www.einvoice.nat.gov.tw/" target="_blank" rel="noopener noreferrer">財政部平台 ↗</a>
+          <button type="button" class="btn btn-primary btn-sm" id="btnPickCsvCompact">＋ 選擇 CSV</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Workspace -->
+    <div id="workspaceSection" class="hidden">
+      <section class="summary-strip">
+        <div class="stat-card">
+          <span class="stat-label">符合發票張數</span>
+          <strong class="stat-value" id="statCount">0 <small>張</small></strong>
+        </div>
+        <div class="stat-card stat-card-accent">
+          <span class="stat-label">篩選總消費金額</span>
+          <strong class="stat-value" id="statAmount">NT$ 0</strong>
+        </div>
+        <div class="stat-card">
+          <span class="stat-label">包含消費品項數</span>
+          <strong class="stat-value" id="statItems">0 <small>項</small></strong>
+        </div>
+      </section>
+
+      <section class="filter-card">
+        <div class="filter-row-main">
+          <div class="search-box">
+            <svg class="search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <input type="text" id="searchInput" placeholder="搜尋品項明細（如：咖啡、便當）、商店名稱、發票號碼、統編或備註…" autocomplete="off" />
+            <button class="search-clear hidden" id="btnClearSearch" title="清除搜尋">✕</button>
+          </div>
+          <select id="sortSelect" class="select-control">
+            <option value="date_desc">日期：新到舊</option>
+            <option value="date_asc">日期：舊到新</option>
+            <option value="amount_desc">金額：高到低</option>
+            <option value="amount_asc">金額：低到高</option>
+          </select>
+        </div>
+
+        <div class="filter-row-sub">
+          <div class="filter-group">
+            <span class="filter-label">發票日期</span>
+            <input type="date" id="filterDateStart" class="input-sm" />
+            <span class="range-sep">至</span>
+            <input type="date" id="filterDateEnd" class="input-sm" />
+            <div class="quick-date-pills">
+              <button class="pill-btn" data-range="thisMonth">本月</button>
+              <button class="pill-btn" data-range="last2Months">近 60 天</button>
+              <button class="pill-btn" data-range="thisYear">今年</button>
+              <button class="pill-btn" data-range="all">全部</button>
+            </div>
+          </div>
+          <div class="filter-group">
+            <span class="filter-label">金額 (NT$)</span>
+            <input type="number" id="filterAmountMin" class="input-sm input-num" placeholder="最低" min="0" />
+            <span class="range-sep">~</span>
+            <input type="number" id="filterAmountMax" class="input-sm input-num" placeholder="最高" min="0" />
+          </div>
+          <button class="btn-link-accent hidden" id="btnResetFilters">重設全部篩選</button>
+        </div>
+        <div class="active-filters hidden" id="activeFiltersBar"></div>
+      </section>
+
+      <section class="batch-bar hidden" id="batchBar">
+        <div class="batch-left">
+          <label class="checkbox-wrap">
+            <input type="checkbox" id="selectAllCheckbox" />
+            <span>已選取 <strong id="selectedCount">0</strong> 張發票</span>
+          </label>
+        </div>
+        <div class="batch-actions">
+          <button class="btn btn-sm btn-sheet" id="btnBatchCopySheet">複製選取到 Sheet</button>
+          <button class="btn btn-sm btn-danger-ghost" id="btnBatchDelete">刪除選取</button>
+          <button class="btn btn-sm btn-ghost" id="btnBatchClear">取消</button>
+        </div>
+      </section>
+
+      <section>
+        <div class="list-column-header hidden" id="listColumnHeader">
+          <label class="checkbox-wrap" title="全選目前篩選結果"><input type="checkbox" id="headerSelectAll" /></label>
+          <span>日期 / 發票號碼</span>
+          <span>商家與品項摘要</span>
+          <span class="col-amount">總金額</span>
+        </div>
+        <div class="invoice-list" id="invoiceList"></div>
+      </section>
+    </div>
+  </main>
+
+  <!-- Modal: Copy to Google Sheet -->
+  <div class="modal-backdrop hidden" id="sheetModalBackdrop" role="dialog" aria-modal="true" aria-labelledby="sheetModalTitle">
+    <div class="modal modal-xl">
+      <div class="modal-header">
+        <div>
+          <h3 class="modal-title" id="sheetModalTitle">複製到 Google Sheet</h3>
+          <p class="modal-desc" id="sheetModalSubtitle">A欄日期、B欄品項、C欄金額，複製後到 Google Sheet 的 A 欄按 Ctrl+V 即可貼上</p>
+        </div>
+        <button class="btn-icon" id="btnCloseSheetModal" aria-label="關閉">✕</button>
+      </div>
+      <div class="modal-body sheet-modal-body">
+        <div class="sheet-controls">
+          <div class="sheet-control-row">
+            <div class="sheet-control-item">
+              <label for="sheetModeSelect">列呈現方式</label>
+              <select id="sheetModeSelect" class="select-control select-sm">
+                <option value="items" selected>展開全部品項明細（B欄放品項）</option>
+                <option value="invoice">每張發票合併 1 列（例如：全聯 643）</option>
+              </select>
+            </div>
+            <div class="sheet-control-item">
+              <label for="sheetLabelRule">合併為單列時名稱</label>
+              <select id="sheetLabelRule" class="select-control select-sm">
+                <option value="seller" selected>商店簡稱（例如：全聯）</option>
+                <option value="items_join">品項名稱合併（例如：拿鐵、便當）</option>
+                <option value="note_or_seller">有備註用備註，否則用商店名</option>
+              </select>
+            </div>
+            <div class="sheet-control-item">
+              <label for="sheetDateFormat">日期格式</label>
+              <select id="sheetDateFormat" class="select-control select-sm">
+                <option value="dot" selected>2026.12.07（點分隔）</option>
+                <option value="slash">2026/12/07（斜線）</option>
+                <option value="dash">2026-12-07（橫線）</option>
+              </select>
+            </div>
+            <div class="sheet-control-item">
+              <label for="sheetDateOrder">日期排序</label>
+              <select id="sheetDateOrder" class="select-control select-sm">
+                <option value="asc" selected>舊到新（帳本由上往下）</option>
+                <option value="desc">新到舊</option>
+              </select>
+            </div>
+          </div>
+          <div class="sheet-control-row sheet-control-checks">
+            <label class="checkbox-wrap">
+              <input type="checkbox" id="sheetBlankBetween" checked />
+              <span>不同日期之間插入空白列</span>
+            </label>
+            <label class="checkbox-wrap">
+              <input type="checkbox" id="sheetShortenSeller" checked />
+              <span>自動精簡常見商店名稱（如「全聯實業…」→「全聯」）</span>
+            </label>
+            <span class="sheet-tip">點表格儲存格可直接改字或金額；多品項發票可單筆「合併 / 展開品項」</span>
+          </div>
+        </div>
+
+        <div class="sheet-preview-wrap">
+          <table class="sheet-grid">
+            <thead>
+              <tr>
+                <th class="sheet-rownum-col"></th>
+                <th class="sheet-col-a">A（日期）</th>
+                <th class="sheet-col-b">B（品項）</th>
+                <th class="sheet-col-c">C（金額）</th>
+                <th class="sheet-col-ops">調整</th>
+              </tr>
+            </thead>
+            <tbody id="sheetPreviewBody"></tbody>
+          </table>
+        </div>
+
+        <div class="sheet-footer">
+          <div class="sheet-stats" id="sheetStats">共 0 列 · 合計 NT$ 0</div>
+          <div class="sheet-footer-actions">
+            <button type="button" class="btn btn-ghost btn-sm" id="btnSheetReset">重設修改</button>
+            <button type="button" class="btn btn-sheet" id="btnCopySheetTsv">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+              一鍵複製（到 Google Sheet 按 Ctrl+V）
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast-stack" id="toastStack" aria-live="polite"></div>
+
+  <script>
+  (() => {
+    "use strict";
+
+    const STORAGE_KEY = "einvoice_static_csv_v1";
+
+    const SELLER_SHORT_RULES = [
+      [/統一超商|7-?ELEVEN/i, "7-ELEVEN"],
+      [/全家便利商店/, "全家"],
+      [/萊爾富/, "萊爾富"],
+      [/來來超商|OK超商/i, "OK超商"],
+      [/全聯實業|全聯福利中心/, "全聯"],
+      [/台灣高速鐵路/, "高鐵"],
+      [/臺灣鐵路|台灣鐵路/, "台鐵"],
+      [/悠旅生活|星巴克/i, "星巴克"],
+      [/路易莎/, "路易莎"],
+      [/台灣中油/, "中油"],
+      [/台塑石化/, "台塑加油"],
+      [/台灣屈臣氏|屈臣氏/, "屈臣氏"],
+      [/統一生活事業|康是美/, "康是美"],
+      [/台灣無印良品|無印良品/, "無印良品"],
+      [/燦坤實業|燦坤/, "燦坤"],
+      [/家福股份|家樂福/, "家樂福"],
+      [/好市多|COSTCO/i, "好市多"],
+      [/大潤發/, "大潤發"],
+      [/寶雅/, "寶雅"],
+      [/光南大批發/, "光南"],
+      [/博客來/, "博客來"],
+      [/鼎泰豐/, "鼎泰豐"],
+      [/麥當勞|和德昌/, "麥當勞"],
+      [/摩斯漢堡|安心食品/, "摩斯漢堡"],
+      [/肯德基|富利餐飲/, "肯德基"],
+      [/蝦皮/, "蝦皮"],
+      [/富邦媒體|momo/i, "momo"],
+      [/網路家庭|PChome/i, "PChome"],
+    ];
+
+    const state = {
+      invoices: [],
+      search: "",
+      dateStart: "",
+      dateEnd: "",
+      amountMin: "",
+      amountMax: "",
+      sort: "date_desc",
+      expandedSet: new Set(),
+      selectedSet: new Set(),
+    };
+
+    const sheetState = {
+      sourceInvoices: [],
+      perInvoiceMode: new Map(),
+      rows: [],
+    };
+
+    const $ = (id) => document.getElementById(id);
+
+    function escapeHtml(str) {
+      return String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    function highlightText(text, query) {
+      const safe = escapeHtml(text);
+      const q = (query || "").trim();
+      if (!q) return safe;
+      const escapedQ = q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      return safe.replace(new RegExp(`(${escapedQ})`, "gi"), "<mark>$1</mark>");
+    }
+
+    function formatMoney(num) {
+      const n = Number(num) || 0;
+      return "NT$ " + n.toLocaleString("zh-TW", { maximumFractionDigits: 2 });
+    }
+
+    function formatInvNum(invNum) {
+      const s = String(invNum || "").trim().toUpperCase();
+      return /^[A-Z]{2}\d{8}$/.test(s) ? `${s.slice(0, 2)}-${s.slice(2)}` : s;
+    }
+
+    function formatQty(q) {
+      const n = Number(q);
+      if (!Number.isFinite(n)) return "1";
+      return Number.isInteger(n) ? String(n) : n.toFixed(2).replace(/\.?0+$/, "");
+    }
+
+    function showToast(msg, type = "info") {
+      const stack = $("toastStack");
+      const el = document.createElement("div");
+      el.className = `toast ${type}`;
+      el.textContent = msg;
+      stack.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = "0";
+        el.style.transition = "opacity 0.25s ease";
+        setTimeout(() => el.remove(), 260);
+      }, 3200);
+    }
+
+    // Storage
+    function persistStore() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({ invoices: state.invoices }));
+      } catch (_) {}
+    }
+
+    function loadStore() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return;
+        const data = JSON.parse(raw);
+        if (Array.isArray(data.invoices)) state.invoices = data.invoices;
+      } catch (_) {}
+    }
+
+    // ===== Pure Client-Side CSV Parser (Big5 / UTF-8, MOF M|D| & Flat CSV) =====
+    function normalizeInvNum(raw) {
+      return String(raw ?? "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
+    }
+
+    function normalizeDate(raw) {
+      const s = String(raw ?? "").trim();
+      if (!s) return "";
+      let m = s.match(/^(\d{4})[./-](\d{1,2})[./-](\d{1,2})/);
+      if (m) return `${m[1]}-${m[2].padStart(2, "0")}-${m[3].padStart(2, "0")}`;
+      m = s.match(/^(\d{2,3})[./-](\d{1,2})[./-](\d{1,2})/);
+      if (m) return `${String(Number(m[1]) + 1911).padStart(4, "0")}-${m[2].padStart(2, "0")}-${m[3].padStart(2, "0")}`;
+      const digits = s.replace(/\D/g, "");
+      if (digits.length === 8) return `${digits.slice(0, 4)}-${digits.slice(4, 6)}-${digits.slice(6, 8)}`;
+      if (digits.length === 7) return `${String(Number(digits.slice(0, 3)) + 1911).padStart(4, "0")}-${digits.slice(3, 5)}-${digits.slice(5, 7)}`;
+      return s;
+    }
+
+    function calcInvPeriod(isoDate) {
+      const m = String(isoDate || "").match(/^(\d{4})-(\d{2})-\d{2}$/);
+      if (!m) return "";
+      const roc = Number(m[1]) - 1911;
+      const month = Number(m[2]);
+      const startM = month % 2 === 1 ? month : month - 1;
+      return `${roc}年${String(startM).padStart(2, "0")}-${String(startM + 1).padStart(2, "0")}月`;
+    }
+
+    function toNum(val, fallback = 0) {
+      if (val == null) return fallback;
+      const s = String(val).replace(/[,$\s]|NT/gi, "").trim();
+      if (!s) return fallback;
+      const n = Number(s);
+      return Number.isFinite(n) ? n : fallback;
+    }
+
+    function decodeBuffer(buffer) {
+      const bytes = new Uint8Array(buffer);
+      try {
+        return new TextDecoder("utf-8", { fatal: true }).decode(bytes).replace(/^\uFEFF/, "");
+      } catch (_) {
+        try {
+          return new TextDecoder("big5").decode(bytes);
+        } catch (__) {
+          return new TextDecoder("utf-8").decode(bytes).replace(/^\uFEFF/, "");
+        }
+      }
+    }
+
+    function parseDelimited(text, delimiter) {
+      const rows = [];
+      let row = [];
+      let cell = "";
+      let inQuotes = false;
+      for (let i = 0; i < text.length; i++) {
+        const ch = text[i];
+        if (inQuotes) {
+          if (ch === '"') {
+            if (text[i + 1] === '"') { cell += '"'; i++; }
+            else inQuotes = false;
+          } else {
+            cell += ch;
+          }
+        } else if (ch === '"') {
+          inQuotes = true;
+        } else if (ch === delimiter) {
+          row.push(cell.trim());
+          cell = "";
+        } else if (ch === "\r" || ch === "\n") {
+          if (ch === "\r" && text[i + 1] === "\n") i++;
+          row.push(cell.trim());
+          if (row.some((c) => c !== "")) rows.push(row);
+          row = [];
+          cell = "";
+        } else {
+          cell += ch;
+        }
+      }
+      row.push(cell.trim());
+      if (row.some((c) => c !== "")) rows.push(row);
+      return rows;
+    }
+
+    function parseMdRows(rows) {
+      let mHeader = [];
+      let dHeader = [];
+      for (const r of rows.slice(0, 6)) {
+        const joined = r.join("");
+        if (joined.includes("發票號碼") && (joined.includes("商店") || joined.includes("總金額") || joined.includes("載具"))) {
+          mHeader = r;
+        } else if ((joined.includes("品項") || joined.includes("品名")) && (joined.includes("小計") || joined.includes("金額"))) {
+          dHeader = r;
+        }
+      }
+      const findCol = (header, kws, fallback) => {
+        for (let i = 0; i < header.length; i++) {
+          if (kws.some((kw) => header[i].includes(kw))) return i;
+        }
+        return fallback;
+      };
+
+      const idxCardName = findCol(mHeader, ["載具名稱", "卡別"], 1);
+      const idxCardNo = findCol(mHeader, ["載具號碼", "手機條碼"], 2);
+      const idxDate = findCol(mHeader, ["發票日期", "日期"], 3);
+      const idxBan = findCol(mHeader, ["商店統編", "賣方統編", "統編"], 4);
+      const idxSeller = findCol(mHeader, ["商店店名", "商店名稱", "賣方名稱", "店名"], 5);
+      const idxInvNum = findCol(mHeader, ["發票號碼"], 6);
+      const idxAmount = findCol(mHeader, ["總金額", "發票金額", "金額"], 7);
+      const idxStatus = findCol(mHeader, ["發票狀態", "狀態"], 8);
+
+      const dInvIdx = findCol(dHeader, ["發票號碼"], 1);
+      const dAmtIdx = findCol(dHeader, ["小計", "金額"], 2);
+      const dDescIdx = findCol(dHeader, ["品項名稱", "品項", "品名", "商品名稱"], 3);
+      const dQtyIdx = findCol(dHeader, ["數量"], -1);
+      const dPriceIdx = findCol(dHeader, ["單價"], -1);
+
+      const byNum = new Map();
+      let lastInvNum = "";
+      const getCell = (r, i) => (i >= 0 && i < r.length ? r[i].trim() : "");
+
+      for (const r of rows) {
+        const rec = (r[0] || "").toUpperCase();
+        if (rec === "M") {
+          if (r.join("").includes("發票號碼")) continue;
+          let invNum = normalizeInvNum(getCell(r, idxInvNum));
+          if (!/^[A-Z]{2}\d{8}$/.test(invNum)) {
+            for (const c of r.slice(1)) {
+              const cand = normalizeInvNum(c);
+              if (/^[A-Z]{2}\d{8}$/.test(cand)) { invNum = cand; break; }
+            }
+          }
+          if (!invNum) continue;
+          const invDate = normalizeDate(getCell(r, idxDate));
+          byNum.set(invNum, {
+            invNum,
+            invDate,
+            invPeriod: calcInvPeriod(invDate),
+            sellerName: getCell(r, idxSeller) || "未知商店",
+            sellerBan: getCell(r, idxBan),
+            amount: toNum(getCell(r, idxAmount), 0),
+            invStatus: getCell(r, idxStatus) || "開立",
+            cardType: getCell(r, idxCardName) || "手機條碼",
+            cardNo: getCell(r, idxCardNo),
+            items: [],
+          });
+          lastInvNum = invNum;
+        } else if (rec === "D") {
+          if (r.join("").includes("品項") || r.join("").includes("品名")) continue;
+          const invNum = normalizeInvNum(getCell(r, dInvIdx)) || lastInvNum;
+          if (!byNum.has(invNum)) continue;
+          const inv = byNum.get(invNum);
+          const amt = toNum(getCell(r, dAmtIdx), 0);
+          const desc = getCell(r, dDescIdx) || "(未命名品項)";
+          const qty = dQtyIdx >= 0 ? toNum(getCell(r, dQtyIdx), 1) || 1 : 1;
+          const unitPrice = dPriceIdx >= 0 ? toNum(getCell(r, dPriceIdx), 0) : amt / qty;
+          inv.items.push({
+            rowNum: String(inv.items.length + 1).padStart(3, "0"),
+            description: desc,
+            quantity: qty,
+            unitPrice,
+            amount: amt,
+          });
+        }
+      }
+      return Array.from(byNum.values());
+    }
+
+    function parseFlatCsvRows(rows) {
+      if (rows.length < 2) return [];
+      const header = rows[0];
+      const colIdx = (kws) => {
+        for (let i = 0; i < header.length; i++) {
+          const hl = header[i].toLowerCase();
+          if (kws.some((kw) => hl.includes(kw))) return i;
+        }
+        return -1;
+      };
+      const iNum = colIdx(["發票號碼", "invnum", "invoice_no", "invoice"]);
+      const iDate = colIdx(["發票日期", "日期", "invdate", "date"]);
+      const iSeller = colIdx(["商店店名", "商店名稱", "賣方名稱", "商家", "店家", "seller"]);
+      const iBan = colIdx(["商店統編", "賣方統編", "統編", "ban"]);
+      const iTotal = colIdx(["總金額", "發票金額", "total"]);
+      const iItem = colIdx(["品項名稱", "品項", "品名", "商品名稱", "description", "item"]);
+      const iQty = colIdx(["數量", "quantity", "qty"]);
+      const iPrice = colIdx(["單價", "unitprice", "price"]);
+      const iSub = colIdx(["小計", "品項金額", "amount", "金額"]);
+      const iStatus = colIdx(["發票狀態", "狀態", "status"]);
+      const iCard = colIdx(["載具名稱", "載具", "cardtype"]);
+      const iCardNo = colIdx(["載具號碼", "手機條碼", "cardno"]);
+      const iNote = colIdx(["備註", "note", "memo"]);
+
+      if (iNum < 0) throw new Error("找不到「發票號碼」欄位，請確認檔案為電子發票 CSV。");
+      const cell = (r, i) => (i >= 0 && i < r.length ? r[i].trim() : "");
+      const byNum = new Map();
+
+      for (const r of rows.slice(1)) {
+        const invNum = normalizeInvNum(cell(r, iNum));
+        if (!invNum) continue;
+        if (!byNum.has(invNum)) {
+          const invDate = normalizeDate(cell(r, iDate));
+          byNum.set(invNum, {
+            invNum,
+            invDate,
+            invPeriod: calcInvPeriod(invDate),
+            sellerName: cell(r, iSeller) || "未知商店",
+            sellerBan: cell(r, iBan),
+            amount: toNum(cell(r, iTotal), 0),
+            invStatus: cell(r, iStatus) || "開立",
+            cardType: cell(r, iCard) || "手機條碼",
+            cardNo: cell(r, iCardNo),
+            note: cell(r, iNote),
+            items: [],
+          });
+        }
+        const inv = byNum.get(invNum);
+        const desc = cell(r, iItem);
+        if (desc) {
+          const qty = toNum(cell(r, iQty), 1) || 1;
+          let sub = toNum(cell(r, iSub), 0);
+          let up = toNum(cell(r, iPrice), 0);
+          if (up === 0 && sub > 0) up = sub / qty;
+          if (sub === 0 && up > 0) sub = up * qty;
+          inv.items.push({
+            rowNum: String(inv.items.length + 1).padStart(3, "0"),
+            description: desc,
+            quantity: qty,
+            unitPrice: up,
+            amount: sub,
+          });
+        }
+      }
+      const list = Array.from(byNum.values());
+      for (const inv of list) {
+        if (inv.amount === 0 && inv.items.length > 0) {
+          inv.amount = inv.items.reduce((s, it) => s + it.amount, 0);
+        }
+      }
+      return list;
+    }
+
+    function parseCsvText(text) {
+      const stripped = String(text || "").trim();
+      if (!stripped) return [];
+      const sample = stripped.split(/\r?\n/).filter((l) => l.trim()).slice(0, 10).join("\n");
+      const pipes = (sample.match(/\|/g) || []).length;
+      const commas = (sample.match(/,/g) || []).length;
+      const tabs = (sample.match(/\t/g) || []).length;
+      const delimiter = pipes >= commas && pipes > 0 ? "|" : tabs > commas ? "\t" : ",";
+      const rows = parseDelimited(stripped, delimiter);
+      const hasMRows = rows.some((r) => r.length >= 4 && (r[0] || "").toUpperCase() === "M");
+      return hasMRows ? parseMdRows(rows) : parseFlatCsvRows(rows);
+    }
+
+    function mergeInvoices(existing, incoming) {
+      const byNum = new Map(existing.filter((i) => i.invNum).map((i) => [i.invNum, i]));
+      let added = 0;
+      let updated = 0;
+      for (const inc of incoming) {
+        const num = normalizeInvNum(inc.invNum);
+        if (!num) continue;
+        inc.invNum = num;
+        if (byNum.has(num)) {
+          const prev = byNum.get(num);
+          byNum.set(num, {
+            ...prev,
+            ...inc,
+            note: prev.note || inc.note || "",
+            items: inc.items && inc.items.length ? inc.items : prev.items || [],
+          });
+          updated++;
+        } else {
+          byNum.set(num, { note: "", ...inc });
+          added++;
+        }
+      }
+      const mergedList = Array.from(byNum.values()).sort(
+        (a, b) => (b.invDate || "").localeCompare(a.invDate || "") || (b.invNum || "").localeCompare(a.invNum || "")
+      );
+      return { mergedList, added, updated };
+    }
+
+    async function handleCsvFiles(fileList) {
+      const files = Array.from(fileList || []);
+      if (files.length === 0) return;
+      let totalAdded = 0;
+      let totalUpdated = 0;
+      const wasEmpty = state.invoices.length === 0;
+
+      for (const file of files) {
+        try {
+          const buf = await file.arrayBuffer();
+          const text = decodeBuffer(buf);
+          const parsed = parseCsvText(text);
+          if (!parsed.length) {
+            showToast(`${file.name} 無法解析出任何發票資料`, "error");
+            continue;
+          }
+          const res = mergeInvoices(state.invoices, parsed);
+          state.invoices = res.mergedList;
+          totalAdded += res.added;
+          totalUpdated += res.updated;
+        } catch (err) {
+          showToast(`${file.name} 讀取失敗：${err.message}`, "error");
+        }
+      }
+
+      if (totalAdded > 0 || totalUpdated > 0) {
+        if (wasEmpty && state.invoices.length > 0) {
+          state.expandedSet.add(state.invoices[0].invNum);
+        }
+        persistStore();
+        renderAll();
+        showToast(`匯入完成：新增 ${totalAdded} 張、更新 ${totalUpdated} 張發票`, "success");
+      }
+    }
+
+    function downloadSampleCsv() {
+      const sample = [
+        "M|載具名稱|載具號碼|發票日期|商店統編|商店店名|發票號碼|總金額|發票狀態",
+        "D|發票號碼|小計|品項名稱",
+        "M|手機條碼|/DEMO123|20261207|22555003|統一超商股份有限公司 敦化門市|XZ90011223|125|開立",
+        "D|XZ90011223|45|咖啡",
+        "D|XZ90011223|80|午餐",
+        "M|手機條碼|/DEMO123|20261207|16740494|全聯實業股份有限公司 台北仁愛分公司|XZ90011224|643|開立",
+        "D|XZ90011224|178|光泉鮮乳 936ml",
+        "D|XZ90011224|139|舒潔抽取衛生紙 8包入",
+        "D|XZ90011224|326|冷凍雞胸肉與蔬菜",
+        "M|手機條碼|/DEMO123|20261208|16446274|台灣高速鐵路股份有限公司|XZ90011225|700|開立",
+        "D|XZ90011225|700|高鐵標準車廂 台北-台中",
+      ].join("\r\n");
+      triggerDownload(new Blob(["\uFEFF" + sample], { type: "text/csv;charset=utf-8;" }), "sample_mof_invoices.csv");
+    }
+
+    function loadDemoData() {
+      const demo = [
+        {
+          invNum: "XZ90011223", invDate: "2026-12-07", invPeriod: "115年11-12月",
+          sellerName: "統一超商股份有限公司 敦化門市", sellerBan: "22555003", amount: 125,
+          invStatus: "開立", cardType: "手機條碼", cardNo: "/DEMO123", note: "",
+          items: [
+            { rowNum: "001", description: "咖啡", quantity: 1, unitPrice: 45, amount: 45 },
+            { rowNum: "002", description: "午餐", quantity: 1, unitPrice: 80, amount: 80 },
+          ],
+        },
+        {
+          invNum: "XZ90011224", invDate: "2026-12-07", invPeriod: "115年11-12月",
+          sellerName: "全聯實業股份有限公司 台北仁愛分公司", sellerBan: "16740494", amount: 643,
+          invStatus: "開立", cardType: "手機條碼", cardNo: "/DEMO123", note: "",
+          items: [
+            { rowNum: "001", description: "光泉鮮乳 936ml", quantity: 2, unitPrice: 89, amount: 178 },
+            { rowNum: "002", description: "舒潔抽取衛生紙 8包入", quantity: 1, unitPrice: 139, amount: 139 },
+            { rowNum: "003", description: "去骨雞胸肉與蔬菜", quantity: 1, unitPrice: 326, amount: 326 },
+          ],
+        },
+        {
+          invNum: "XZ90011225", invDate: "2026-12-08", invPeriod: "115年11-12月",
+          sellerName: "台灣高速鐵路股份有限公司", sellerBan: "16446274", amount: 700,
+          invStatus: "開立", cardType: "手機條碼", cardNo: "/DEMO123", note: "台中拜訪客戶",
+          items: [
+            { rowNum: "001", description: "高鐵標準車廂 台北-台中", quantity: 1, unitPrice: 700, amount: 700 },
+          ],
+        },
+        {
+          invNum: "XZ90011226", invDate: "2026-12-08", invPeriod: "115年11-12月",
+          sellerName: "悠旅生活事業股份有限公司 星巴克信義店", sellerBan: "16097091", amount: 265,
+          invStatus: "開立", cardType: "手機條碼", cardNo: "/DEMO123", note: "",
+          items: [
+            { rowNum: "001", description: "大杯燕麥奶那堤", quantity: 1, unitPrice: 155, amount: 155 },
+            { rowNum: "002", description: "大杯美式咖啡", quantity: 1, unitPrice: 110, amount: 110 },
+          ],
+        },
+      ];
+      const res = mergeInvoices(state.invoices, demo);
+      state.invoices = res.mergedList;
+      if (state.invoices.length > 0) state.expandedSet.add(state.invoices[0].invNum);
+      persistStore();
+      renderAll();
+      showToast(`已載入 ${demo.length} 張示範發票`, "success");
+    }
+
+    // ===== Filtering & Rendering =====
+    function getFilteredInvoices() {
+      const q = state.search.trim().toLowerCase();
+      const minAmt = state.amountMin !== "" ? Number(state.amountMin) : null;
+      const maxAmt = state.amountMax !== "" ? Number(state.amountMax) : null;
+
+      const list = state.invoices.filter((inv) => {
+        const d = inv.invDate || "";
+        if (state.dateStart && d && d < state.dateStart) return false;
+        if (state.dateEnd && d && d > state.dateEnd) return false;
+
+        const amt = Number(inv.amount) || 0;
+        if (minAmt !== null && !Number.isNaN(minAmt) && amt < minAmt) return false;
+        if (maxAmt !== null && !Number.isNaN(maxAmt) && amt > maxAmt) return false;
+
+        if (q) {
+          const haystacks = [
+            inv.invNum || "", formatInvNum(inv.invNum || ""), inv.sellerName || "",
+            inv.sellerBan || "", inv.note || "",
+            ...(Array.isArray(inv.items) ? inv.items.map((it) => it.description || "") : []),
+          ];
+          if (!haystacks.some((h) => String(h).toLowerCase().includes(q))) return false;
+        }
+        return true;
+      });
+
+      list.sort((a, b) => {
+        if (state.sort === "date_asc") return (a.invDate || "").localeCompare(b.invDate || "");
+        if (state.sort === "amount_desc") return (Number(b.amount) || 0) - (Number(a.amount) || 0);
+        if (state.sort === "amount_asc") return (Number(a.amount) || 0) - (Number(b.amount) || 0);
+        return (b.invDate || "").localeCompare(a.invDate || "") || (b.invNum || "").localeCompare(a.invNum || "");
+      });
+      return list;
+    }
+
+    function renderAll() {
+      const hasData = state.invoices.length > 0;
+      const dz = $("csvDropzone");
+      dz.classList.toggle("compact", hasData);
+      $("dropHeroContent").classList.toggle("hidden", hasData);
+      $("dropCompactContent").classList.toggle("hidden", !hasData);
+      $("workspaceSection").classList.toggle("hidden", !hasData);
+      $("btnClearAll").classList.toggle("hidden", !hasData);
+
+      const filtered = getFilteredInvoices();
+      renderSummary(filtered);
+      renderActiveFilters();
+      renderInvoiceList(filtered);
+      renderBatchBar(filtered);
+
+      const allExpanded = filtered.length > 0 && filtered.every((inv) => state.expandedSet.has(inv.invNum));
+      $("btnExpandAll").querySelector("span").textContent = allExpanded ? "全部收合" : "全部展開";
+    }
+
+    function renderSummary(filtered) {
+      const totalAmt = filtered.reduce((acc, inv) => acc + (Number(inv.amount) || 0), 0);
+      const totalItems = filtered.reduce((acc, inv) => acc + (Array.isArray(inv.items) ? inv.items.length : 0), 0);
+
+      $("statCount").innerHTML = `${filtered.length.toLocaleString("zh-TW")} <small>張</small>`;
+      $("statAmount").textContent = formatMoney(totalAmt);
+      $("statItems").innerHTML = `${totalItems.toLocaleString("zh-TW")} <small>項</small>`;
+    }
+
+    function renderActiveFilters() {
+      const chips = [];
+      if (state.search.trim()) chips.push({ key: "search", label: `關鍵字：${state.search.trim()}` });
+      if (state.dateStart || state.dateEnd) chips.push({ key: "date", label: `日期：${state.dateStart || "不限"} ~ ${state.dateEnd || "不限"}` });
+      if (state.amountMin !== "" || state.amountMax !== "") chips.push({ key: "amount", label: `金額：${state.amountMin || "0"} ~ ${state.amountMax || "不限"}` });
+
+      const bar = $("activeFiltersBar");
+      $("btnResetFilters").classList.toggle("hidden", chips.length === 0);
+      bar.classList.toggle("hidden", chips.length === 0);
+      bar.innerHTML = chips.map((ch) => `<span class="active-filter-chip">${escapeHtml(ch.label)}<button data-clear-filter="${ch.key}">✕</button></span>`).join("");
+      $("btnClearSearch").classList.toggle("hidden", !state.search);
+    }
+
+    function renderBatchBar(filtered) {
+      const filteredNums = new Set(filtered.map((i) => i.invNum));
+      for (const n of [...state.selectedSet]) {
+        if (!filteredNums.has(n)) state.selectedSet.delete(n);
+      }
+      const cnt = state.selectedSet.size;
+      $("batchBar").classList.toggle("hidden", cnt === 0);
+      $("selectedCount").textContent = String(cnt);
+      const allChecked = filtered.length > 0 && cnt === filtered.length;
+      $("selectAllCheckbox").checked = allChecked;
+      $("headerSelectAll").checked = allChecked;
+    }
+
+    function renderInvoiceList(filtered) {
+      const listEl = $("invoiceList");
+      const headerEl = $("listColumnHeader");
+      if (state.invoices.length === 0) {
+        headerEl.classList.add("hidden");
+        listEl.innerHTML = "";
+        return;
+      }
+      if (filtered.length === 0) {
+        headerEl.classList.add("hidden");
+        listEl.innerHTML = `<div class="no-match-box">沒有符合目前篩選條件的發票　<button class="btn-link-accent" id="btnInlineReset">重設篩選</button></div>`;
+        return;
+      }
+      headerEl.classList.remove("hidden");
+      const q = state.search.trim();
+
+      listEl.innerHTML = filtered
+        .map((inv) => {
+          const isExpanded = state.expandedSet.has(inv.invNum);
+          const isSelected = state.selectedSet.has(inv.invNum);
+          const items = Array.isArray(inv.items) ? inv.items : [];
+
+          let previewHtml = "";
+          if (items.length > 0) {
+            let previewText = items.slice(0, 3).map((it) => it.description).join("、");
+            if (q) {
+              const matchedItem = items.find((it) => (it.description || "").toLowerCase().includes(q.toLowerCase()));
+              if (matchedItem) previewText = `符合品項：${matchedItem.description}`;
+            }
+            previewHtml = `<span class="item-count-pill">${items.length} 品項</span><span>${highlightText(previewText, q)}</span>`;
+          } else {
+            previewHtml = `<span>無商品明細</span>`;
+          }
+
+          const isVoid = String(inv.invStatus || "").includes("作廢");
+
+          return `
+            <article class="invoice-card ${isExpanded ? "expanded" : ""} ${isSelected ? "selected" : ""}">
+              <div class="invoice-row" data-toggle-expand="${escapeHtml(inv.invNum)}">
+                <div class="row-check-area" data-stop-prop="1">
+                  <input type="checkbox" data-select-inv="${escapeHtml(inv.invNum)}" ${isSelected ? "checked" : ""} />
+                  <button class="expand-chevron" data-toggle-expand="${escapeHtml(inv.invNum)}" aria-label="展開">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><polyline points="9 18 15 12 9 6"/></svg>
+                  </button>
+                </div>
+                <div class="inv-date-col">
+                  <span class="inv-date">${escapeHtml((inv.invDate || "").replace(/-/g, "/") || "未知日期")}</span>
+                  <span class="inv-num-badge">${highlightText(formatInvNum(inv.invNum), q)}</span>
+                </div>
+                <div class="inv-seller-col">
+                  <div class="inv-seller-name">${highlightText(inv.sellerName || "未知商店", q)}</div>
+                  <div class="inv-item-preview">${previewHtml}${inv.note ? `<span class="note-mini-badge">備註</span>` : ""}</div>
+                </div>
+                <div class="inv-amount-col">
+                  <span class="inv-amount">${formatMoney(inv.amount)}</span>
+                  <span class="inv-status-text ${isVoid ? "inv-status-void" : ""}">${escapeHtml(inv.invStatus || "開立")}</span>
+                </div>
+              </div>
+              ${isExpanded ? renderDetailPanel(inv, q) : ""}
+            </article>
+          `;
+        })
+        .join("");
+    }
+
+    function renderDetailPanel(inv, q) {
+      const items = Array.isArray(inv.items) ? inv.items : [];
+      const itemsSum = items.reduce((s, it) => s + (Number(it.amount) || 0), 0);
+      const tableHtml =
+        items.length > 0
+          ? `<table class="items-table">
+              <thead><tr><th style="width:50px">#</th><th>品項名稱</th><th class="num-col" style="width:100px">單價</th><th class="num-col" style="width:72px">數量</th><th class="num-col" style="width:110px">小計</th></tr></thead>
+              <tbody>${items.map((it, i) => `<tr><td style="color:var(--ink-muted)">${i + 1}</td><td>${highlightText(it.description, q)}</td><td class="num-col">${formatMoney(it.unitPrice)}</td><td class="num-col">${formatQty(it.quantity)}</td><td class="num-col">${formatMoney(it.amount)}</td></tr>`).join("")}</tbody>
+              <tfoot><tr><td colspan="4" style="text-align:right;color:var(--ink-secondary)">明細合計（共 ${items.length} 項）</td><td class="num-col">${formatMoney(itemsSum || inv.amount)}</td></tr></tfoot>
+            </table>`
+          : `<div style="padding:14px;text-align:center;color:var(--ink-muted)">此發票無商品明細</div>`;
+
+      return `
+        <div class="invoice-detail-panel">
+          <div class="detail-meta-grid">
+            <div class="detail-meta-item">發票期別：<strong>${escapeHtml(inv.invPeriod || "-")}</strong></div>
+            <div class="detail-meta-item">賣方統編：<strong>${highlightText(inv.sellerBan || "-", q)}</strong></div>
+            <div class="detail-meta-item">載具：<strong>${escapeHtml(inv.cardType || "手機條碼")} ${escapeHtml(inv.cardNo || "")}</strong></div>
+          </div>
+          <div class="items-table-wrap">${tableHtml}</div>
+          <div class="detail-footer-bar">
+            <div class="note-input-wrap">
+              <label for="note-${escapeHtml(inv.invNum)}">備註</label>
+              <input type="text" class="note-input" id="note-${escapeHtml(inv.invNum)}" data-note-inv="${escapeHtml(inv.invNum)}" value="${escapeHtml(inv.note || "")}" placeholder="輸入記帳或報帳備註（自動儲存）…" />
+            </div>
+            <button class="btn btn-sm btn-danger-ghost" data-delete-inv="${escapeHtml(inv.invNum)}">刪除發票</button>
+          </div>
+        </div>
+      `;
+    }
+
+    // ===== Copy to Google Sheet =====
+    function shortenSellerName(name) {
+      const raw = String(name || "").trim();
+      if (!raw) return "未知商店";
+      for (const [pattern, shortName] of SELLER_SHORT_RULES) {
+        if (pattern.test(raw)) return shortName;
+      }
+      return raw.replace(/股份有限公司.*$/, "").replace(/有限公司.*$/, "").replace(/\s+\S*(門市|分公司|分店|店)$/, "").trim() || raw;
+    }
+
+    function formatSheetDate(isoDate, fmt) {
+      const s = String(isoDate || "").trim();
+      if (!s) return "未定日期";
+      return s.replace(/-/g, fmt === "slash" ? "/" : fmt === "dash" ? "-" : ".");
+    }
+
+    function formatPlainAmount(val) {
+      const n = Number(val);
+      if (!Number.isFinite(n)) return String(val ?? "").trim();
+      return Number.isInteger(n) ? String(n) : String(Number(n.toFixed(2)));
+    }
+
+    function sanitizeTsvCell(val) {
+      return String(val ?? "").replace(/[\t\r\n]+/g, " ").trim();
+    }
+
+    function getInvoiceSingleLabel(inv, labelRule, shorten) {
+      const seller = shorten ? shortenSellerName(inv.sellerName) : (inv.sellerName || "未知商店");
+      const items = Array.isArray(inv.items) ? inv.items : [];
+      const itemsJoined = items.map((it) => it.description).filter(Boolean).join("、");
+      const note = (inv.note || "").trim();
+      if (labelRule === "items_join") return itemsJoined || seller;
+      if (labelRule === "note_or_seller") return note || seller;
+      return seller;
+    }
+
+    function buildSheetRows() {
+      const globalMode = $("sheetModeSelect").value;
+      const labelRule = $("sheetLabelRule").value;
+      const dateFmt = $("sheetDateFormat").value;
+      const dateOrder = $("sheetDateOrder").value;
+      const blankBetween = $("sheetBlankBetween").checked;
+      const shorten = $("sheetShortenSeller").checked;
+
+      const groups = new Map();
+      for (const inv of sheetState.sourceInvoices) {
+        const key = inv.invDate || "0000-00-00";
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(inv);
+      }
+      const sortedDates = Array.from(groups.keys()).sort((a, b) =>
+        dateOrder === "desc" ? b.localeCompare(a) : a.localeCompare(b)
+      );
+
+      const rows = [];
+      let uid = 1;
+      sortedDates.forEach((dateKey, gIdx) => {
+        if (gIdx > 0 && blankBetween) rows.push({ id: `r-${uid++}`, kind: "blank" });
+        rows.push({
+          id: `r-${uid++}`,
+          kind: "date",
+          dateKey,
+          dateText: formatSheetDate(dateKey === "0000-00-00" ? "" : dateKey, dateFmt),
+        });
+        for (const inv of groups.get(dateKey)) {
+          const items = Array.isArray(inv.items) ? inv.items : [];
+          const hasItems = items.length > 0;
+          const mode = sheetState.perInvoiceMode.get(inv.invNum) || globalMode;
+          if (mode === "items" && hasItems) {
+            items.forEach((it, idx) => {
+              rows.push({
+                id: `r-${uid++}`, kind: "entry", dateKey, invNum: inv.invNum,
+                label: it.description || getInvoiceSingleLabel(inv, labelRule, shorten),
+                amount: formatPlainAmount(it.amount),
+                canToggleMode: true, isExpandedItems: true, isFirstOfInv: idx === 0,
+              });
+            });
+          } else {
+            rows.push({
+              id: `r-${uid++}`, kind: "entry", dateKey, invNum: inv.invNum,
+              label: getInvoiceSingleLabel(inv, labelRule, shorten),
+              amount: formatPlainAmount(inv.amount),
+              canToggleMode: hasItems, isExpandedItems: false, isFirstOfInv: true,
+            });
+          }
+        }
+      });
+
+      sheetState.rows = rows;
+      renderSheetPreview();
+    }
+
+    function updateSheetStats() {
+      const entries = sheetState.rows.filter((r) => r.kind === "entry");
+      const total = entries.reduce((acc, r) => acc + (Number(r.amount) || 0), 0);
+      $("sheetStats").textContent = `共 ${sheetState.rows.length} 列（${entries.length} 筆消費） · 合計 ${formatMoney(total)}`;
+    }
+
+    function renderSheetPreview() {
+      const tbody = $("sheetPreviewBody");
+      tbody.innerHTML = sheetState.rows
+        .map((row, idx) => {
+          const n = idx + 1;
+          if (row.kind === "blank") {
+            return `<tr class="sheet-row-blank"><td class="sheet-cell-rownum">${n}</td><td></td><td></td><td></td><td></td></tr>`;
+          }
+          if (row.kind === "date") {
+            return `<tr class="sheet-row-date"><td class="sheet-cell-rownum">${n}</td><td class="sheet-cell-date">${escapeHtml(row.dateText)}</td><td></td><td></td><td></td></tr>`;
+          }
+          const toggleBtn =
+            row.canToggleMode && row.isFirstOfInv
+              ? `<button type="button" class="sheet-op-btn" data-sheet-toggle="${escapeHtml(row.invNum)}">${row.isExpandedItems ? "合併" : "展開品項"}</button>`
+              : "";
+          return `
+            <tr>
+              <td class="sheet-cell-rownum">${n}</td>
+              <td></td>
+              <td><input type="text" class="sheet-cell-input sheet-cell-input-center" data-sheet-field="label" data-row-id="${row.id}" value="${escapeHtml(row.label)}" /></td>
+              <td><input type="text" class="sheet-cell-input sheet-cell-input-num" data-sheet-field="amount" data-row-id="${row.id}" value="${escapeHtml(row.amount)}" /></td>
+              <td class="sheet-cell-ops">${toggleBtn}<button type="button" class="sheet-op-del" data-sheet-del="${row.id}" title="移除">✕</button></td>
+            </tr>
+          `;
+        })
+        .join("");
+      updateSheetStats();
+    }
+
+    function openSheetModal(useSelectedOnly = false) {
+      const filtered = getFilteredInvoices();
+      let targets = filtered;
+      let desc = `目前篩選結果（${filtered.length} 張發票）`;
+      if (useSelectedOnly || state.selectedSet.size > 0) {
+        const selected = filtered.filter((inv) => state.selectedSet.has(inv.invNum));
+        if (selected.length > 0) {
+          targets = selected;
+          desc = `已勾選的 ${selected.length} 張發票`;
+        }
+      }
+      if (targets.length === 0) {
+        showToast("請先拖曳匯入發票 CSV 檔案", "error");
+        return;
+      }
+      sheetState.sourceInvoices = targets;
+      sheetState.perInvoiceMode = new Map();
+      $("sheetModalSubtitle").textContent = `來源：${desc} · 複製後到 Google Sheet 的 A 欄按 Ctrl+V 即可貼成 A日期 / B品項 / C金額`;
+      $("sheetModalBackdrop").classList.remove("hidden");
+      buildSheetRows();
+    }
+
+    function closeSheetModal() { $("sheetModalBackdrop").classList.add("hidden"); }
+
+    function generateSheetTsv() {
+      return sheetState.rows
+        .map((r) => {
+          if (r.kind === "blank") return "\t\t";
+          if (r.kind === "date") return `${sanitizeTsvCell(r.dateText)}\t\t`;
+          return `\t${sanitizeTsvCell(r.label)}\t${sanitizeTsvCell(r.amount)}`;
+        })
+        .join("\n");
+    }
+
+    async function copyText(text) {
+      if (navigator.clipboard && window.isSecureContext) {
+        try { await navigator.clipboard.writeText(text); return true; } catch (_) {}
+      }
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.left = "-9999px";
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      let ok = false;
+      try { ok = document.execCommand("copy"); } catch (_) {}
+      ta.remove();
+      return ok;
+    }
+
+    // Export CSV
+    function triggerDownload(blob, filename) {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    function exportFilteredCsv() {
+      const filtered = getFilteredInvoices();
+      if (!filtered.length) { showToast("目前沒有可匯出的發票資料", "error"); return; }
+      const headers = ["發票日期", "發票期別", "發票號碼", "商店名稱", "賣方統編", "品項序號", "品項名稱", "單價", "數量", "品項小計", "發票總金額", "備註"];
+      const esc = (v) => { const s = String(v ?? ""); return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+      const lines = [headers.map(esc).join(",")];
+      for (const inv of filtered) {
+        const items = inv.items && inv.items.length ? inv.items : [null];
+        items.forEach((it, idx) => {
+          lines.push([inv.invDate || "", inv.invPeriod || "", inv.invNum || "", inv.sellerName || "", inv.sellerBan || "", it ? idx + 1 : "", it ? it.description : "", it ? it.unitPrice : "", it ? it.quantity : "", it ? it.amount : "", inv.amount ?? 0, inv.note || ""].map(esc).join(","));
+        });
+      }
+      triggerDownload(new Blob(["\uFEFF" + lines.join("\r\n")], { type: "text/csv;charset=utf-8;" }), `電子發票明細_${new Date().toISOString().slice(0, 10)}.csv`);
+      showToast(`已匯出 ${filtered.length} 張發票的 CSV`, "success");
+    }
+
+    function resetAllFilters() {
+      state.search = ""; state.dateStart = ""; state.dateEnd = ""; state.amountMin = ""; state.amountMax = "";
+      $("searchInput").value = ""; $("filterDateStart").value = ""; $("filterDateEnd").value = "";
+      $("filterAmountMin").value = ""; $("filterAmountMax").value = "";
+      document.querySelectorAll(".quick-date-pills .pill-btn").forEach((b) => b.classList.remove("active"));
+      renderAll();
+    }
+
+    function applyQuickDate(range) {
+      const today = new Date();
+      const fmt = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+      if (range === "thisMonth") { state.dateStart = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-01`; state.dateEnd = fmt(today); }
+      else if (range === "last2Months") { const p = new Date(today); p.setDate(p.getDate() - 60); state.dateStart = fmt(p); state.dateEnd = fmt(today); }
+      else if (range === "thisYear") { state.dateStart = `${today.getFullYear()}-01-01`; state.dateEnd = fmt(today); }
+      else { state.dateStart = ""; state.dateEnd = ""; }
+      $("filterDateStart").value = state.dateStart;
+      $("filterDateEnd").value = state.dateEnd;
+      document.querySelectorAll(".quick-date-pills .pill-btn").forEach((b) => b.classList.toggle("active", b.dataset.range === range));
+      renderAll();
+    }
+
+    // ===== Events =====
+    function bindEvents() {
+      const fileInput = $("fileInput");
+      const dz = $("csvDropzone");
+      const overlay = $("windowDropOverlay");
+
+      let dragDepth = 0;
+      window.addEventListener("dragenter", (e) => {
+        if (!e.dataTransfer || !Array.from(e.dataTransfer.types || []).includes("Files")) return;
+        e.preventDefault();
+        dragDepth++;
+        overlay.classList.remove("hidden");
+      });
+      window.addEventListener("dragover", (e) => {
+        if (!e.dataTransfer || !Array.from(e.dataTransfer.types || []).includes("Files")) return;
+        e.preventDefault();
+      });
+      window.addEventListener("dragleave", () => {
+        dragDepth = Math.max(0, dragDepth - 1);
+        if (dragDepth === 0) overlay.classList.add("hidden");
+      });
+      window.addEventListener("drop", (e) => {
+        if (!e.dataTransfer || !e.dataTransfer.files || e.dataTransfer.files.length === 0) return;
+        e.preventDefault();
+        dragDepth = 0;
+        overlay.classList.add("hidden");
+        dz.classList.remove("dragover");
+        handleCsvFiles(e.dataTransfer.files);
+      });
+
+      dz.addEventListener("click", (e) => {
+        if (e.target.closest("[data-stop-drop-click]") || e.target.closest("button") || e.target.closest("a")) return;
+        fileInput.click();
+      });
+      $("btnPickCsvHero").addEventListener("click", () => fileInput.click());
+      $("btnPickCsvCompact").addEventListener("click", () => fileInput.click());
+      $("btnLoadDemoHero").addEventListener("click", loadDemoData);
+      $("btnDownloadSampleCsv").addEventListener("click", downloadSampleCsv);
+      fileInput.addEventListener("change", () => {
+        handleCsvFiles(fileInput.files);
+        fileInput.value = "";
+      });
+
+      // Topbar
+      $("btnOpenSheetModal").addEventListener("click", () => openSheetModal(false));
+      $("btnBatchCopySheet").addEventListener("click", () => openSheetModal(true));
+      $("btnExportCsv").addEventListener("click", exportFilteredCsv);
+      $("btnExpandAll").addEventListener("click", () => {
+        const filtered = getFilteredInvoices();
+        const allExpanded = filtered.length > 0 && filtered.every((i) => state.expandedSet.has(i.invNum));
+        filtered.forEach((i) => (allExpanded ? state.expandedSet.delete(i.invNum) : state.expandedSet.add(i.invNum)));
+        renderAll();
+      });
+      $("btnClearAll").addEventListener("click", () => {
+        if (!state.invoices.length || !confirm(`確定清空全部 ${state.invoices.length} 張發票嗎？`)) return;
+        state.invoices = []; state.expandedSet.clear(); state.selectedSet.clear();
+        persistStore(); renderAll(); showToast("已清空發票資料");
+      });
+
+      // Filters
+      $("searchInput").addEventListener("input", (e) => { state.search = e.target.value; renderAll(); });
+      $("btnClearSearch").addEventListener("click", () => { state.search = ""; $("searchInput").value = ""; renderAll(); });
+      $("sortSelect").addEventListener("change", (e) => { state.sort = e.target.value; renderAll(); });
+      $("filterDateStart").addEventListener("change", (e) => { state.dateStart = e.target.value; renderAll(); });
+      $("filterDateEnd").addEventListener("change", (e) => { state.dateEnd = e.target.value; renderAll(); });
+      document.querySelectorAll(".quick-date-pills .pill-btn").forEach((b) => b.addEventListener("click", () => applyQuickDate(b.dataset.range)));
+      $("filterAmountMin").addEventListener("input", (e) => { state.amountMin = e.target.value; renderAll(); });
+      $("filterAmountMax").addEventListener("input", (e) => { state.amountMax = e.target.value; renderAll(); });
+      $("btnResetFilters").addEventListener("click", resetAllFilters);
+      $("activeFiltersBar").addEventListener("click", (e) => {
+        const b = e.target.closest("[data-clear-filter]");
+        if (!b) return;
+        const k = b.dataset.clearFilter;
+        if (k === "search") { state.search = ""; $("searchInput").value = ""; }
+        else if (k === "date") { state.dateStart = ""; state.dateEnd = ""; $("filterDateStart").value = ""; $("filterDateEnd").value = ""; }
+        else if (k === "amount") { state.amountMin = ""; state.amountMax = ""; $("filterAmountMin").value = ""; $("filterAmountMax").value = ""; }
+        renderAll();
+      });
+
+      // Batch
+      const toggleAll = (checked) => {
+        const filtered = getFilteredInvoices();
+        if (checked) filtered.forEach((i) => state.selectedSet.add(i.invNum));
+        else state.selectedSet.clear();
+        renderAll();
+      };
+      $("selectAllCheckbox").addEventListener("change", (e) => toggleAll(e.target.checked));
+      $("headerSelectAll").addEventListener("change", (e) => toggleAll(e.target.checked));
+      $("btnBatchDelete").addEventListener("click", () => {
+        if (!confirm(`確定刪除選取的 ${state.selectedSet.size} 張發票嗎？`)) return;
+        state.invoices = state.invoices.filter((i) => !state.selectedSet.has(i.invNum));
+        state.selectedSet.clear(); persistStore(); renderAll();
+      });
+      $("btnBatchClear").addEventListener("click", () => { state.selectedSet.clear(); renderAll(); });
+
+      // Invoice list events
+      const listEl = $("invoiceList");
+      listEl.addEventListener("click", (e) => {
+        if (e.target.id === "btnInlineReset") { resetAllFilters(); return; }
+        const delBtn = e.target.closest("[data-delete-inv]");
+        if (delBtn) {
+          e.stopPropagation();
+          const num = delBtn.dataset.deleteInv;
+          if (!confirm(`確定刪除發票 ${formatInvNum(num)} 嗎？`)) return;
+          state.invoices = state.invoices.filter((i) => i.invNum !== num);
+          state.expandedSet.delete(num); state.selectedSet.delete(num);
+          persistStore(); renderAll(); return;
+        }
+        if (e.target.closest("[data-stop-prop]") && !e.target.closest(".expand-chevron")) return;
+        const tog = e.target.closest("[data-toggle-expand]");
+        if (tog) {
+          const n = tog.dataset.toggleExpand;
+          if (state.expandedSet.has(n)) state.expandedSet.delete(n); else state.expandedSet.add(n);
+          renderAll();
+        }
+      });
+      listEl.addEventListener("change", (e) => {
+        const chk = e.target.closest("[data-select-inv]");
+        if (chk) { chk.checked ? state.selectedSet.add(chk.dataset.selectInv) : state.selectedSet.delete(chk.dataset.selectInv); renderAll(); return; }
+        const note = e.target.closest("[data-note-inv]");
+        if (note) { const inv = state.invoices.find((i) => i.invNum === note.dataset.noteInv); if (inv) { inv.note = note.value.trim(); persistStore(); renderAll(); } }
+      });
+
+      // Sheet Modal events
+      $("btnCloseSheetModal").addEventListener("click", closeSheetModal);
+      $("sheetModalBackdrop").addEventListener("click", (e) => { if (e.target === $("sheetModalBackdrop")) closeSheetModal(); });
+      ["sheetModeSelect", "sheetLabelRule", "sheetDateFormat", "sheetDateOrder", "sheetBlankBetween", "sheetShortenSeller"].forEach((id) => {
+        $(id).addEventListener("change", buildSheetRows);
+      });
+      $("btnSheetReset").addEventListener("click", () => { sheetState.perInvoiceMode.clear(); buildSheetRows(); });
+      $("btnCopySheetTsv").addEventListener("click", async () => {
+        const ok = await copyText(generateSheetTsv());
+        if (ok) {
+          const cnt = sheetState.rows.filter((r) => r.kind === "entry").length;
+          showToast(`已複製 ${cnt} 筆消費！請到 Google Sheet 的 A 欄按 Ctrl+V 貼上`, "success");
+        } else {
+          showToast("複製失敗，請檢查瀏覽器權限", "error");
+        }
+      });
+      $("sheetPreviewBody").addEventListener("input", (e) => {
+        const inp = e.target.closest("[data-sheet-field]");
+        if (!inp) return;
+        const row = sheetState.rows.find((r) => r.id === inp.dataset.rowId);
+        if (row) { row[inp.dataset.sheetField] = inp.value; updateSheetStats(); }
+      });
+      $("sheetPreviewBody").addEventListener("click", (e) => {
+        const tog = e.target.closest("[data-sheet-toggle]");
+        if (tog) {
+          const num = tog.dataset.sheetToggle;
+          const cur = sheetState.perInvoiceMode.get(num) || $("sheetModeSelect").value;
+          sheetState.perInvoiceMode.set(num, cur === "items" ? "invoice" : "items");
+          buildSheetRows(); return;
+        }
+        const del = e.target.closest("[data-sheet-del]");
+        if (del) {
+          const id = del.dataset.sheetDel;
+          const target = sheetState.rows.find((r) => r.id === id);
+          sheetState.rows = sheetState.rows.filter((r) => r.id !== id);
+          if (target && target.dateKey && !sheetState.rows.some((r) => r.kind === "entry" && r.dateKey === target.dateKey)) {
+            sheetState.rows = sheetState.rows.filter((r) => !(r.kind === "date" && r.dateKey === target.dateKey));
+            const cleaned = [];
+            for (const r of sheetState.rows) {
+              if (r.kind === "blank" && (cleaned.length === 0 || cleaned[cleaned.length - 1].kind === "blank")) continue;
+              cleaned.push(r);
+            }
+            while (cleaned.length && cleaned[cleaned.length - 1].kind === "blank") cleaned.pop();
+            sheetState.rows = cleaned;
+          }
+          renderSheetPreview();
+        }
+      });
+
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") closeSheetModal();
+      });
+    }
+
+    bindEvents();
+    loadStore();
+    renderAll();
+  })();
+  </script>
+</body>
+</html>
